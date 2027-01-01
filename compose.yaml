@@ -1,0 +1,39 @@
+# Local trial of the service with its own PostgreSQL: docker compose up --build
+# The default credentials are public. Do not use this file for a real deployment.
+name: employee-management
+
+services:
+  db:
+    image: postgres:16
+    environment:
+      POSTGRES_DB: employee_management
+      POSTGRES_USER: employee
+      POSTGRES_PASSWORD: employee
+    volumes:
+      - db-data:/var/lib/postgresql/data
+    healthcheck:
+      # Over TCP: the image's first-start setup server listens on the socket only.
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "employee", "-d", "employee_management"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+  app:
+    build:
+      context: .
+      dockerfile: docker/quickstart.Dockerfile
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      EMPLOYEE_DB_HOST: db
+      EMPLOYEE_INTERNAL_API_TOKEN: ${EMPLOYEE_INTERNAL_API_TOKEN:-local-trial-token}
+      # Notifications are stored but not sent, so no Kafka, RabbitMQ or inbox service is needed.
+      EMPLOYEE_NOTIFICATION_OUTBOX_ENABLED: "false"
+      APP_UI_TIMEZONE: ${APP_UI_TIMEZONE:-UTC}
+    ports:
+      # Loopback only: callers are trusted to state who the user is.
+      - "127.0.0.1:${EMPLOYEE_SERVICE_PORT:-8080}:8080"
+
+volumes:
+  db-data:

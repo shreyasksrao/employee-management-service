@@ -1,0 +1,66 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: Tests and release image
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+      - name: Run tests and package
+        run: mvn -B -ntp verify
+      - name: Build the release image
+        run: docker build -t employee-management-service:ci .
+      - name: Upload test reports
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: surefire-reports
+          path: target/surefire-reports/
+          retention-days: 7
+
+  quickstart:
+    name: Docker Compose quick start
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Start the stack
+        run: docker compose up --build --detach
+      - name: Wait until it is ready
+        run: >-
+          curl --fail --silent --show-error --retry 60 --retry-delay 2 --retry-all-errors
+          --retry-max-time 120 http://localhost:8080/readyz
+      - name: Create and list an employee
+        run: |
+          call() {
+            curl --fail-with-body --silent --show-error \
+              -H 'X-Internal-API-Key: local-trial-token' \
+              -H 'X-Authenticated-Subject: ci-admin' \
+              -H 'X-Authenticated-Roles: platform_admin' \
+              -H 'Content-Type: application/json' "$@"
+          }
+          call http://localhost:8080/api/v1/admin/employees \
+            -d @docker/sample-employee.json
+          call http://localhost:8080/api/v1/admin/employees | grep -q 'ada@example.com'
+      - name: Show logs
+        if: failure()
+        run: docker compose logs

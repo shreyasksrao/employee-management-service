@@ -107,10 +107,10 @@ employee:
 # a deployment-only configuration file; they must never be exposed here.
 app:
   ui:
-    application-name: ${APP_UI_APPLICATION_NAME:AgriBusiness Suite}
-    subtitle: ${APP_UI_SUBTITLE:Operations platform}
-    locale: ${APP_UI_LOCALE:en-IN}
-    timezone: ${APP_UI_TIMEZONE:Asia/Kolkata}
+    application-name: ${APP_UI_APPLICATION_NAME:Employee Management}
+    subtitle: ${APP_UI_SUBTITLE:Employee self-service}
+    locale: ${APP_UI_LOCALE:en-US}
+    timezone: ${APP_UI_TIMEZONE:UTC}
     date-format: ${APP_UI_DATE_FORMAT:dd MMM yyyy}
     date-time-format: ${APP_UI_DATE_TIME_FORMAT:dd MMM yyyy, HH:mm}
   pagination:
@@ -150,15 +150,15 @@ app:
       - value: unpaid
         label: Unpaid leave
   expense:
-    default-currency: ${APP_EXPENSE_DEFAULT_CURRENCY:INR}
+    default-currency: ${APP_EXPENSE_DEFAULT_CURRENCY:USD}
     default-range-days: ${APP_EXPENSE_DEFAULT_RANGE_DAYS:30}
     currencies:
-      - value: INR
-        label: Indian rupee
       - value: USD
         label: US dollar
       - value: EUR
         label: Euro
+      - value: INR
+        label: Indian rupee
     tags:
       - value: travel
         label: Travel
