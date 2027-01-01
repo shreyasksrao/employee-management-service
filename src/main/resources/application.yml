@@ -91,6 +91,18 @@ logging:
   file.name: ${EMPLOYEE_LOG_FILE:logs/employee-management-service.log}
   level.com.shreyasks.employeemanagement: ${EMPLOYEE_LOG_LEVEL:INFO}
 employee:
+  auth:
+    # gateway: a trusted gateway passes the user with EMPLOYEE_INTERNAL_API_TOKEN.
+    # jwt: callers send an access token from the OpenID Connect provider configured below.
+    mode: ${EMPLOYEE_AUTH_MODE:gateway}
+    jwt:
+      issuer-uri: ${EMPLOYEE_AUTH_JWT_ISSUER_URI:}
+      audience: ${EMPLOYEE_AUTH_JWT_AUDIENCE:}
+      jwk-set-uri: ${EMPLOYEE_AUTH_JWT_JWK_SET_URI:}
+      subject-claim: ${EMPLOYEE_AUTH_JWT_SUBJECT_CLAIM:sub}
+      roles-claim: ${EMPLOYEE_AUTH_JWT_ROLES_CLAIM:roles}
+      manager-role: ${EMPLOYEE_AUTH_JWT_MANAGER_ROLE:manager}
+      admin-role: ${EMPLOYEE_AUTH_JWT_ADMIN_ROLE:platform_admin}
   notification-outbox:
     enabled: ${EMPLOYEE_NOTIFICATION_OUTBOX_ENABLED:true}
     poll-interval-ms: ${EMPLOYEE_NOTIFICATION_OUTBOX_POLL_INTERVAL_MS:1000}

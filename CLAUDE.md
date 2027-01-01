@@ -53,7 +53,9 @@ Package-per-feature, each with Controller → Service → Repository and request
 
 ## Conventions
 
-- **Authorization lives in `InternalApiKeyFilter`.** The BFF sends `X-Internal-API-Key`,
+- **Authorization lives in `InternalApiKeyFilter`.** `CallerAuthenticator` only establishes who is
+  calling: `employee.auth.mode` picks gateway headers (default) or access tokens (`jwt`), never both.
+  In gateway mode the BFF sends `X-Internal-API-Key`,
   `X-Authenticated-Subject`, `X-Authenticated-Roles`. Every new endpoint must be explicitly
   allow-listed there, otherwise it returns 403. The filter rewrites the `employeeId` query parameter
   to scope list/summary queries; managers must pass an in-tree `employeeId` on global list/summary

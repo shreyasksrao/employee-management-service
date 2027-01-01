@@ -16,6 +16,7 @@ security:
   - internalApiKey: []
     authenticatedSubject: []
     authenticatedRoles: []
+  - accessToken: []
 paths:
   /api/v1/employees/me:
     get:
@@ -340,6 +341,7 @@ components:
         application/json:
           schema: { $ref: '#/components/schemas/ApiErrorResponse' }
   securitySchemes:
+    accessToken: { type: http, scheme: bearer, bearerFormat: JWT, description: Used instead of the three gateway headers when the service runs with EMPLOYEE_AUTH_MODE=jwt }
     internalApiKey: { type: apiKey, in: header, name: X-Internal-API-Key }
     authenticatedSubject: { type: apiKey, in: header, name: X-Authenticated-Subject, description: Supplied by the trusted BFF from its OIDC session only }
     authenticatedRoles: { type: apiKey, in: header, name: X-Authenticated-Roles, description: Supplied by the BFF over the internal credential; never accepted from browsers }

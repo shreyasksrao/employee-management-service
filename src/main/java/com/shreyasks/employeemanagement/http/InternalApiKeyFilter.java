@@ -13,46 +13,53 @@ import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletRequestWrapper;
 import jakarta.servlet.http.HttpServletResponse;
 import java.io.IOException;
-import java.nio.charset.StandardCharsets;
-import java.security.MessageDigest;
 import java.util.Collections;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import tools.jackson.databind.ObjectMapper;
 import org.springframework.beans.factory.annotation.Autowired;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.beans.factory.annotation.Value;
+import org.springframework.http.HttpHeaders;
 import org.springframework.stereotype.Component;
 import org.springframework.web.filter.OncePerRequestFilter;
 
+/**
+ * Holds every access rule of the API. {@link CallerAuthenticator} establishes who is calling, through
+ * a gateway's internal API key or an access token; the rules are the same for both.
+ */
 @Component
 @Slf4j
 public class InternalApiKeyFilter extends OncePerRequestFilter {
   public static final String MANAGER_ATTRIBUTE = EmployeeAccess.class.getName() + ".manager";
   public static final String ADMIN_ATTRIBUTE = EmployeeAccess.class.getName() + ".admin";
 
+  static final String MANAGER_ROLE = "manager";
+  static final String ADMIN_ROLE = "platform_admin";
+
   private static final String ADMIN_EMPLOYEES_PATH = "/api/v1/admin/employees";
 
-  private final String expected;
+  private final CallerAuthenticator authenticator;
   private final EmployeeAccess access;
   private final ObjectMapper objectMapper;
   private final ManagementPort managementPort;
 
   @Autowired
   public InternalApiKeyFilter(
-      @Value("${EMPLOYEE_INTERNAL_API_TOKEN:}") String expected,
+      CallerAuthenticator authenticator,
       EmployeeAccess access,
       ObjectMapper objectMapper,
       ManagementPort managementPort) {
-    this.expected = expected;
+    this.authenticator = authenticator;
     this.access = access;
     this.objectMapper = objectMapper;
     this.managementPort = managementPort;
   }
 
+  /** For tests: gateway mode with this internal API key. */
   public InternalApiKeyFilter(String expected, EmployeeAccess access, ObjectMapper objectMapper) {
-    this(expected, access, objectMapper, new ManagementPort());
+    this(new GatewayCallerAuthenticator(expected), access, objectMapper, new ManagementPort());
   }
 
   @Override
@@ -70,22 +77,19 @@ public class InternalApiKeyFilter extends OncePerRequestFilter {
       chain.doFilter(request, response);
       return;
     }
-    byte[] provided =
-        request.getHeader("X-Internal-API-Key") == null
-            ? new byte[0]
-            : request.getHeader("X-Internal-API-Key").getBytes(StandardCharsets.UTF_8);
-    if (expected.isBlank()
-        || !MessageDigest.isEqual(provided, expected.getBytes(StandardCharsets.UTF_8))) {
-      reject(response, ApiErrorCode.UNAUTHORIZED, "Authentication through the BFF is required.");
+    Caller caller;
+    try {
+      caller = authenticator.authenticate(request);
+    } catch (CallerAuthenticator.RejectedException rejected) {
+      if (rejected.getChallenge() != null) {
+        response.setHeader(HttpHeaders.WWW_AUTHENTICATE, rejected.getChallenge());
+      }
+      reject(response, rejected.getCode(), rejected.getMessage());
       return;
     }
-    String subject = request.getHeader("X-Authenticated-Subject");
-    if (subject == null || subject.isBlank()) {
-      reject(response, ApiErrorCode.UNAUTHORIZED, "An authenticated identity is required.");
-      return;
-    }
+    String subject = caller.subject();
     UUID employee = access.employeeFor(subject);
-    boolean admin = hasRole(request.getHeader("X-Authenticated-Roles"), "platform_admin");
+    boolean admin = hasRole(caller.roles(), ADMIN_ROLE);
     String requestPath = request.getRequestURI();
     String requestMethod = request.getMethod();
     // Identity linking is reserved for platform administration and does not require the
@@ -121,11 +125,7 @@ public class InternalApiKeyFilter extends OncePerRequestFilter {
     request.setAttribute(EmployeeAccess.SUBJECT_ATTRIBUTE, subject);
     request.setAttribute(ADMIN_ATTRIBUTE, admin);
     boolean manager =
-        java.util.Arrays.stream(
-                request.getHeader("X-Authenticated-Roles") == null
-                    ? new String[0]
-                    : request.getHeader("X-Authenticated-Roles").split(","))
-            .anyMatch(role -> "manager".equalsIgnoreCase(role.trim()));
+        caller.roles().stream().anyMatch(role -> MANAGER_ROLE.equalsIgnoreCase(role.trim()));
     request.setAttribute(MANAGER_ATTRIBUTE, manager);
     response.setHeader("Cache-Control", "no-store");
     String path = request.getRequestURI();
@@ -320,9 +320,8 @@ public class InternalApiKeyFilter extends OncePerRequestFilter {
     }
   }
 
-  private boolean hasRole(String rolesHeader, String expectedRole) {
-    if (rolesHeader == null) return false;
-    return java.util.Arrays.stream(rolesHeader.split(","))
+  private boolean hasRole(List<String> roles, String expectedRole) {
+    return roles.stream()
         .map(String::trim)
         .map(role -> role.startsWith("ROLE_") ? role.substring("ROLE_".length()) : role)
         .anyMatch(role -> expectedRole.equalsIgnoreCase(role));

@@ -70,6 +70,12 @@
       <artifactId>postgresql</artifactId>
       <scope>runtime</scope>
     </dependency>
+    <!-- Validates access tokens when employee.auth.mode=jwt. Only the token library: the Spring
+         Security filter chain is not used, because InternalApiKeyFilter holds the access rules. -->
+    <dependency>
+      <groupId>org.springframework.security</groupId>
+      <artifactId>spring-security-oauth2-jose</artifactId>
+    </dependency>
     <dependency>
       <groupId>org.projectlombok</groupId>
       <artifactId>lombok</artifactId>
