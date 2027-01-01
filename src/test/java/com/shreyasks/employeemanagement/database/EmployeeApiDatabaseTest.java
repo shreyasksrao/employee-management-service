@@ -27,6 +27,7 @@ import tools.jackson.databind.ObjectMapper;
 @SpringBootTest(
     webEnvironment = WebEnvironment.RANDOM_PORT,
     properties = {
+      "app.ui.timezone=Asia/Kolkata",
       "EMPLOYEE_INTERNAL_API_TOKEN=database-test",
       "employee.notification-outbox.enabled=false",
       "management.server.port=0",

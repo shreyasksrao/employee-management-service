@@ -1,0 +1,12 @@
+{
+  "reason": "First employee for a local trial",
+  "employee": {
+    "employeeCode": "E-001",
+    "firstName": "Ada",
+    "lastName": "Example",
+    "email": "ada@example.com",
+    "department": "Engineering",
+    "title": "Engineer",
+    "hireDate": "2026-01-05"
+  }
+}

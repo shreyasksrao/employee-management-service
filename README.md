@@ -24,6 +24,32 @@ authorization, reporting-tree behavior, and required deployment settings.
   adjacency tree and recursive PostgreSQL queries.
 - Platform-admin employee corrections with stale-write protection and an audit trail.
 
+## Quick start
+
+With Docker running, start the service and its own PostgreSQL:
+
+```sh
+docker compose up --build
+```
+
+When `http://localhost:8080/readyz` reports `UP`, create an employee and list them:
+
+```sh
+call() {
+  curl -H 'X-Internal-API-Key: local-trial-token' \
+    -H 'X-Authenticated-Subject: local-admin' \
+    -H 'X-Authenticated-Roles: platform_admin' \
+    -H 'Content-Type: application/json' "$@"
+}
+call http://localhost:8080/api/v1/admin/employees -d @docker/sample-employee.json
+call http://localhost:8080/api/v1/admin/employees
+```
+
+This setup is for local trials only. The service has no login of its own: whoever holds the API
+key states the user and roles in headers, so a real deployment needs a trusted gateway in front
+of it. Notifications are stored but not sent. `docker compose down --volumes` removes the trial
+and its data.
+
 ## Run and test
 
 ```sh
@@ -45,7 +71,8 @@ The component-owned [`Dockerfile`](Dockerfile) is the canonical image definition
 local builds and the suite's Linux packaging pipeline. It expects Java 21, runs as UID/GID
 `10001`, writes application logs under `/var/log/employee-management-service`, and handles
 Docker's `SIGTERM` through Spring's graceful shutdown. Its base image is configurable with the
-`JAVA_IMAGE` build argument; suite packaging reads this from `ops/build/docker-images/env/build.env`.
+`JAVA_IMAGE` build argument; suite packaging reads this from
+`ops/build/docker-images/env/build.env` in the separate `f2ktech-suite` repository.
 
 Build locally after packaging the application:
 
@@ -111,7 +138,7 @@ app:
 ```
 
 Load an external file with Spring's standard configuration mechanism, for example:
-`SPRING_CONFIG_ADDITIONAL_LOCATION=file:/etc/agribusiness/employee-application.yml`.
+`SPRING_CONFIG_ADDITIONAL_LOCATION=file:/etc/employee-management/application.yml`.
 Do not place passwords, API keys, tokens, database URLs, or other secrets in `app`;
 this endpoint is intended to be safe for the platform UI to consume.
 
@@ -141,8 +168,8 @@ rows are migrated as approved so the new workflow does not flood the initial man
 
 `employee_work_entries` stores each activity as a normalized record, so one employee can
 have multiple non-overlapping work entries on the same date. `employee_attendance` stores
-one derived row per employee and calendar day in `app.ui.timezone` (`Asia/Kolkata` by default). Its check-in is the earliest entry start,
-check-out is the latest entry end, and total worked time is the sum of entry durations;
+one derived row per employee and calendar day in `app.ui.timezone` (`UTC` by default).
+Its check-in is the earliest entry start, check-out is the latest entry end, and total worked time is the sum of entry durations;
 unlogged gaps are not counted as work or presumed to be breaks. Attendance rows are
 automatically recalculated when a work entry is created, edited, moved to another day, or
 deleted. When a day's last work entry is deleted, its derived attendance row is removed.
@@ -152,6 +179,11 @@ Start and end times are stored as UTC instants. The organization's time zone,
 midnight counts on the day it started. Migration `V17__business_timezone_days.sql` moved rows
 derived from UTC dates onto this calendar without changing any start or end time. It runs once,
 so set `APP_UI_TIMEZONE` before the first start: a later change does not move existing days.
+
+The defaults used to be `Asia/Kolkata`, `en-IN`, and `INR`. A deployment that relied on them must
+now set `APP_UI_TIMEZONE=Asia/Kolkata`, `APP_UI_LOCALE=en-IN`, and
+`APP_EXPENSE_DEFAULT_CURRENCY=INR` before upgrading, or new work entries will be counted on UTC
+days.
 
 Creating or editing a work entry is refused when:
 
@@ -357,8 +389,8 @@ Notification Service's server certificate. Configure Notification Service itself
 `NOTIFICATION_MESSAGING_PROVIDER=file-spool` and its own server-side mTLS certificate settings.
 
 Employee Management does not store or serve the notification inbox; the separate Notification
-Service exposes inbox APIs through the BFF. See the [Notification Service event contract and
-deployment guide](../../notification-service/docs/architecture.md).
+Service exposes inbox APIs through the BFF. The event contract and deployment guide are in
+`docs/architecture.md` in the separate `notification-service` repository.
 
 ## Expense approvals and reporting
 
