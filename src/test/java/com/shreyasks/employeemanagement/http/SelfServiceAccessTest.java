@@ -40,7 +40,8 @@ class SelfServiceAccessTest {
   void prometheusIsServedOnlyOnTheManagementPort() throws Exception {
     var managementPort = new ManagementPort();
     managementPort.bind(9184);
-    var filter = new InternalApiKeyFilter("secret", access, new ObjectMapper(), managementPort);
+    var filter = new InternalApiKeyFilter(
+            new GatewayCallerAuthenticator("secret"), access, new ObjectMapper(), managementPort);
 
     var onManagementPort = new MockHttpServletRequest("GET", "/actuator/prometheus");
     onManagementPort.setLocalPort(9184);
@@ -210,7 +211,7 @@ class SelfServiceAccessTest {
     assertThat(response.getStatus()).isEqualTo(401);
     assertThat(response.getContentAsString())
         .contains("\"error\":{\"code\":\"unauthorized\"")
-        .contains("\"description\":\"Authentication through the trusted BFF is required.\"")
+        .contains("\"description\":\"Authentication is required.\"")
         .contains("\"details\":[]");
   }
 

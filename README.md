@@ -19,7 +19,8 @@ authorization, reporting-tree behavior, and required deployment settings.
 - Employee expense CRUD, filters, and summaries.
 - Monthly time-entry documents stored as typed JSON arrays in a dedicated table.
 - Flyway migrations compatible with the existing employee schema.
-- Internal API key protection through `X-Internal-API-Key`.
+- Sign-in through a trusted gateway (`X-Internal-API-Key`) or access tokens from an OpenID Connect
+  provider.
 - Manager-scoped employee and work-data access through the existing `manager_id`
   adjacency tree and recursive PostgreSQL queries.
 - Platform-admin employee corrections with stale-write protection and an audit trail.
@@ -45,9 +46,9 @@ call http://localhost:8080/api/v1/admin/employees -d @docker/sample-employee.jso
 call http://localhost:8080/api/v1/admin/employees
 ```
 
-This setup is for local trials only. The service has no login of its own: whoever holds the API
-key states the user and roles in headers, so a real deployment needs a trusted gateway in front
-of it. Notifications are stored but not sent. `docker compose down --volumes` removes the trial
+This setup is for local trials only. Whoever holds the API key states the user and roles in
+headers, so a real deployment needs either a trusted gateway in front of it or
+[access tokens](#signing-in-with-access-tokens). Notifications are stored but not sent. `docker compose down --volumes` removes the trial
 and its data.
 
 ## Run and test
@@ -64,6 +65,48 @@ mvn spring-boot:run
 The service uses the existing `EMPLOYEE_*` environment variable names and defaults to
 port `8080`. Set `EMPLOYEE_DATABASE_URL` to the same database used by the Go service
 only after taking a backup and validating the migration baseline.
+
+## Signing in with access tokens
+
+By default (`EMPLOYEE_AUTH_MODE=gateway`) the service trusts a gateway that holds
+`EMPLOYEE_INTERNAL_API_TOKEN`. With `EMPLOYEE_AUTH_MODE=jwt`, callers instead send
+`Authorization: Bearer <access token>` from an OpenID Connect provider such as Keycloak, Auth0,
+or Okta. Only one mode is active: in `jwt` mode the API key and the `X-Authenticated-*` headers are
+ignored. The access rules are the same in both modes.
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `EMPLOYEE_AUTH_JWT_ISSUER_URI` | required | The provider's issuer, exactly as in the token's `iss` claim |
+| `EMPLOYEE_AUTH_JWT_AUDIENCE` | required | The value in the `aud` claim that marks a token as meant for this API |
+| `EMPLOYEE_AUTH_JWT_ROLES_CLAIM` | `roles` | Claim with the user's roles; use dots for a nested claim |
+| `EMPLOYEE_AUTH_JWT_MANAGER_ROLE` | `manager` | The provider's name for the manager role |
+| `EMPLOYEE_AUTH_JWT_ADMIN_ROLE` | `platform_admin` | The provider's name for the administrator role |
+| `EMPLOYEE_AUTH_JWT_SUBJECT_CLAIM` | `sub` | Claim matched with the employee's linked identity |
+| `EMPLOYEE_AUTH_JWT_JWK_SET_URI` | discovered | Where to fetch signing keys, if the issuer is not reachable from the service |
+
+For example, with Keycloak realm roles:
+
+```sh
+EMPLOYEE_AUTH_MODE=jwt
+EMPLOYEE_AUTH_JWT_ISSUER_URI=https://id.example.com/realms/company
+EMPLOYEE_AUTH_JWT_AUDIENCE=employee-api
+EMPLOYEE_AUTH_JWT_ROLES_CLAIM=realm_access.roles
+```
+
+- Register this API with the provider under its own audience. Do not use the login client's ID: ID
+  tokens carry it, and they are not meant for calling APIs. Keycloak adds an audience only through
+  an audience mapper.
+- Use an `https` issuer outside local development, because the signing keys are fetched from there.
+- A token must be signed with the provider's public-key algorithm, name this issuer and audience, and
+  have an expiry time. A rejected token gets `401`; if the provider cannot be reached, `503`.
+- Choose a subject claim whose value never changes or gets reassigned. Okta access tokens, for
+  example, carry the login name in `sub` and the permanent user ID in `uid`.
+- Signing in does not create an employee. An administrator creates the record, then links it with
+  `PUT /api/v1/employees/{id}/identity`; until then the user gets `403 employee_not_linked`.
+- A role change takes effect with the user's next token, so keep token lifetimes short.
+- The `production` profile also requires client certificates. Set `EMPLOYEE_SERVER_CLIENT_AUTH=none`
+  if callers only have tokens. The service sends no CORS headers, so a browser application on
+  another origin needs a proxy.
 
 ## Container image
 

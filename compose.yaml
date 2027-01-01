@@ -28,6 +28,11 @@ services:
     environment:
       EMPLOYEE_DB_HOST: db
       EMPLOYEE_INTERNAL_API_TOKEN: ${EMPLOYEE_INTERNAL_API_TOKEN:-local-trial-token}
+      # Set EMPLOYEE_AUTH_MODE=jwt and the issuer and audience to use your own identity provider.
+      EMPLOYEE_AUTH_MODE: ${EMPLOYEE_AUTH_MODE:-gateway}
+      EMPLOYEE_AUTH_JWT_ISSUER_URI: ${EMPLOYEE_AUTH_JWT_ISSUER_URI:-}
+      EMPLOYEE_AUTH_JWT_AUDIENCE: ${EMPLOYEE_AUTH_JWT_AUDIENCE:-}
+      EMPLOYEE_AUTH_JWT_ROLES_CLAIM: ${EMPLOYEE_AUTH_JWT_ROLES_CLAIM:-roles}
       # Notifications are stored but not sent, so no Kafka, RabbitMQ or inbox service is needed.
       EMPLOYEE_NOTIFICATION_OUTBOX_ENABLED: "false"
       APP_UI_TIMEZONE: ${APP_UI_TIMEZONE:-UTC}

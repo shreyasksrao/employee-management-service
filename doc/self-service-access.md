@@ -6,6 +6,10 @@ and expenses. Users with the Keycloak `auth-api` client role `manager` can also 
 and manage employees and work records in their direct and indirect reporting tree.
 Identity linking remains reserved for platform administration.
 
+This document describes the default `gateway` mode. The service can also accept access tokens
+directly; see "Signing in with access tokens" in the [README](../README.md). The ownership,
+manager, and administrator rules below apply to both.
+
 ## Request flow
 
 1. The browser signs in through the auth BFF's OIDC session.

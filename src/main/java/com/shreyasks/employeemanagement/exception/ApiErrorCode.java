@@ -2,7 +2,9 @@ package com.shreyasks.employeemanagement.exception;
 
 /** Canonical API error identifiers, HTTP statuses, and public descriptions. */
 public enum ApiErrorCode {
-  UNAUTHORIZED("unauthorized", 401, "Authentication through the trusted BFF is required."),
+  UNAUTHORIZED("unauthorized", 401, "Authentication is required."),
+  AUTHENTICATION_UNAVAILABLE(
+      "authentication_unavailable", 503, "Sign-in cannot be verified right now. Try again shortly."),
   EMPLOYEE_NOT_LINKED(
       "employee_not_linked", 403, "The authenticated account is not linked to an employee."),
   FORBIDDEN("forbidden", 403, "You are not authorized to perform this operation."),
