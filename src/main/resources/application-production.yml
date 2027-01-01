@@ -1,0 +1,17 @@
+server:
+  port: ${EMPLOYEE_SERVICE_PORT:8443}
+  ssl:
+    bundle: ${EMPLOYEE_SERVER_SSL_BUNDLE:employee-server}
+    client-auth: ${EMPLOYEE_SERVER_CLIENT_AUTH:need}
+    enabled-protocols: ${EMPLOYEE_SERVER_TLS_PROTOCOLS:TLSv1.3,TLSv1.2}
+
+spring:
+  ssl:
+    bundle:
+      pem:
+        employee-server:
+          keystore:
+            certificate: ${EMPLOYEE_SERVER_TLS_CERTIFICATE:file:/run/secrets/internal-service-mtls/server.crt}
+            private-key: ${EMPLOYEE_SERVER_TLS_PRIVATE_KEY:file:/run/secrets/internal-service-mtls/server.key}
+          truststore:
+            certificate: ${INTERNAL_SERVICES_MTLS_CA_CERTIFICATE:file:/run/secrets/internal-service-mtls/ca.crt}

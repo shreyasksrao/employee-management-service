@@ -1,0 +1,15 @@
+spring:
+  ssl:
+    bundle:
+      pem:
+        notification-client:
+          keystore:
+            certificate: ${NOTIFICATION_CLIENT_TLS_CERTIFICATE:file:/run/secrets/notification-client/client.crt}
+            private-key: ${NOTIFICATION_CLIENT_TLS_PRIVATE_KEY:file:/run/secrets/notification-client/client.key}
+          truststore:
+            certificate: ${NOTIFICATION_SERVER_TLS_CA_CERTIFICATE:file:/run/secrets/notification-client/server-ca.crt}
+
+suite:
+  messaging:
+    notification:
+      client-ssl-bundle: ${SUITE_NOTIFICATION_CLIENT_SSL_BUNDLE:notification-client}

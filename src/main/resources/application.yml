@@ -1,0 +1,194 @@
+server:
+  address: ${EMPLOYEE_BIND_ADDRESS:0.0.0.0}
+  port: ${EMPLOYEE_SERVICE_PORT:8080}
+  shutdown: graceful
+spring:
+  application.name: employee-management-service
+  lifecycle:
+    timeout-per-shutdown-phase: ${SPRING_SHUTDOWN_TIMEOUT:20s}
+  datasource:
+    url: ${EMPLOYEE_DATABASE_URL:jdbc:postgresql://${EMPLOYEE_DB_HOST:localhost}:${EMPLOYEE_DB_PORT:5432}/${EMPLOYEE_DB_NAME:employee_management}?sslmode=${EMPLOYEE_DB_SSLMODE:disable}}
+    username: ${EMPLOYEE_DB_USER:employee}
+    password: ${EMPLOYEE_DB_PASSWORD:employee}
+    hikari:
+      maximum-pool-size: ${EMPLOYEE_DB_MAX_POOL_SIZE:10}
+      minimum-idle: ${EMPLOYEE_DB_MIN_IDLE:2}
+  flyway:
+    enabled: ${EMPLOYEE_FLYWAY_ENABLED:true}
+    baseline-on-migrate: ${EMPLOYEE_FLYWAY_BASELINE_ON_MIGRATE:true}
+    baseline-version: 6
+    schemas: ${EMPLOYEE_DB_SCHEMA:public}
+    locations: classpath:db/migration
+    placeholders:
+      # Used by V17 to place existing work entries on the organization's calendar days.
+      businessTimezone: ${app.ui.timezone}
+  kafka:
+    bootstrap-servers: ${EMPLOYEE_KAFKA_BOOTSTRAP_SERVERS:localhost:9092}
+    producer:
+      acks: all
+      retries: 2147483647
+      key-serializer: org.apache.kafka.common.serialization.StringSerializer
+      value-serializer: org.apache.kafka.common.serialization.StringSerializer
+      properties:
+        enable.idempotence: true
+        max.in.flight.requests.per.connection: 5
+  rabbitmq:
+    publisher-confirm-type: correlated
+    publisher-returns: true
+    template:
+      mandatory: true
+  jackson:
+    default-property-inclusion: non_null
+suite:
+  messaging:
+    provider: ${SUITE_MESSAGING_PROVIDER:kafka}
+    rabbitmq:
+      publish-confirm-timeout-seconds: ${SUITE_RABBITMQ_PUBLISH_CONFIRM_TIMEOUT_SECONDS:10}
+    notification:
+      destination: ${SUITE_NOTIFICATION_DESTINATION:${EMPLOYEE_NOTIFICATION_TOPIC:suite.notification-intents.v1}}
+      routing-key: ${SUITE_NOTIFICATION_ROUTING_KEY:notification.requested}
+      ingress-token: ${NOTIFICATION_INGRESS_API_TOKEN:}
+      ingress-token-header: ${NOTIFICATION_INGRESS_API_TOKEN_HEADER:X-Notification-Ingress-Key}
+      client-ssl-bundle: ${SUITE_NOTIFICATION_CLIENT_SSL_BUNDLE:}
+      connect-timeout-ms: ${SUITE_NOTIFICATION_CONNECT_TIMEOUT_MS:3000}
+      request-timeout-ms: ${SUITE_NOTIFICATION_REQUEST_TIMEOUT_MS:10000}
+management:
+  # Actuator (health and Prometheus metrics) is served on this separate plain-HTTP port, which
+  # deployments publish on the host's loopback interface only. It bypasses the internal API key
+  # and the production mTLS listener; /livez and /readyz stay on the API port for probes.
+  server:
+    port: ${EMPLOYEE_MANAGEMENT_PORT:9184}
+    ssl:
+      enabled: false
+  endpoints:
+    web:
+      exposure:
+        include: health,info,prometheus
+  metrics:
+    tags:
+      application: employee-management-service
+    distribution:
+      percentiles-histogram:
+        http.server.requests: true
+  endpoint:
+    health:
+      probes:
+        enabled: true
+        add-additional-paths: true
+      show-details: never
+      show-components: never
+      group:
+        liveness:
+          include: livenessState
+        readiness:
+          include: readinessState,db
+  health:
+    livenessstate:
+      enabled: true
+    readinessstate:
+      enabled: true
+logging:
+  file.name: ${EMPLOYEE_LOG_FILE:logs/employee-management-service.log}
+  level.com.shreyasks.employeemanagement: ${EMPLOYEE_LOG_LEVEL:INFO}
+employee:
+  notification-outbox:
+    enabled: ${EMPLOYEE_NOTIFICATION_OUTBOX_ENABLED:true}
+    poll-interval-ms: ${EMPLOYEE_NOTIFICATION_OUTBOX_POLL_INTERVAL_MS:1000}
+    batch-size: ${EMPLOYEE_NOTIFICATION_OUTBOX_BATCH_SIZE:25}
+    max-attempts: ${EMPLOYEE_NOTIFICATION_OUTBOX_MAX_ATTEMPTS:25}
+  approvals:
+    default-approver-id: ${EMPLOYEE_DEFAULT_APPROVER_ID:}
+  time-entry-aggregation:
+    cron: ${EMPLOYEE_TIME_ENTRY_AGGREGATION_CRON:0 15 2 * * *}
+    zone: ${EMPLOYEE_TIME_ENTRY_AGGREGATION_ZONE:UTC}
+
+# Public, non-secret configuration returned by /api/v1/configuration. Keep
+# credentials, database URLs, API keys, and tokens in environment variables or
+# a deployment-only configuration file; they must never be exposed here.
+app:
+  ui:
+    application-name: ${APP_UI_APPLICATION_NAME:AgriBusiness Suite}
+    subtitle: ${APP_UI_SUBTITLE:Operations platform}
+    locale: ${APP_UI_LOCALE:en-IN}
+    timezone: ${APP_UI_TIMEZONE:Asia/Kolkata}
+    date-format: ${APP_UI_DATE_FORMAT:dd MMM yyyy}
+    date-time-format: ${APP_UI_DATE_TIME_FORMAT:dd MMM yyyy, HH:mm}
+  pagination:
+    default-page-size: ${APP_PAGINATION_DEFAULT_PAGE_SIZE:50}
+    max-page-size: ${APP_PAGINATION_MAX_PAGE_SIZE:100}
+    page-size-options: [25, 50, 100]
+  employee:
+    default-employment-type: ${APP_EMPLOYEE_DEFAULT_EMPLOYMENT_TYPE:full_time}
+    employment-types:
+      - value: full_time
+        label: Full time
+      - value: part_time
+        label: Part time
+      - value: contractor
+        label: Contractor
+      - value: intern
+        label: Intern
+    default-status: ${APP_EMPLOYEE_DEFAULT_STATUS:active}
+    statuses:
+      - value: active
+        label: Active
+      - value: on_leave
+        label: On leave
+      - value: terminated
+        label: Terminated
+  leave:
+    default-type: ${APP_LEAVE_DEFAULT_TYPE:annual}
+    default-range-days: ${APP_LEAVE_DEFAULT_RANGE_DAYS:30}
+    working-days: ${APP_WORKING_DAYS:MONDAY,TUESDAY,WEDNESDAY,THURSDAY,FRIDAY}
+    types:
+      - value: annual
+        label: Annual leave
+      - value: sick
+        label: Sick leave
+      - value: personal
+        label: Personal leave
+      - value: unpaid
+        label: Unpaid leave
+  expense:
+    default-currency: ${APP_EXPENSE_DEFAULT_CURRENCY:INR}
+    default-range-days: ${APP_EXPENSE_DEFAULT_RANGE_DAYS:30}
+    currencies:
+      - value: INR
+        label: Indian rupee
+      - value: USD
+        label: US dollar
+      - value: EUR
+        label: Euro
+    tags:
+      - value: travel
+        label: Travel
+      - value: meals
+        label: Meals
+      - value: supplies
+        label: Supplies
+      - value: accommodation
+        label: Accommodation
+  time-entry:
+    default-start-hour: ${APP_TIME_ENTRY_DEFAULT_START_HOUR:9}
+    default-duration-minutes: ${APP_TIME_ENTRY_DEFAULT_DURATION_MINUTES:60}
+    default-range-days: ${APP_TIME_ENTRY_DEFAULT_RANGE_DAYS:30}
+    max-duration-hours: ${APP_TIME_ENTRY_MAX_DURATION_HOURS:16}
+  attendance:
+    full-day-hours: ${APP_ATTENDANCE_FULL_DAY_HOURS:8}
+    half-day-hours: ${APP_ATTENDANCE_HALF_DAY_HOURS:4}
+  feedback:
+    categories:
+      - value: recognition
+        label: Recognition
+      - value: development
+        label: Development
+      - value: general
+        label: General
+  features:
+    identity-administration: ${APP_FEATURE_IDENTITY_ADMINISTRATION:true}
+    leave-management: ${APP_FEATURE_LEAVE_MANAGEMENT:true}
+    time-entries: ${APP_FEATURE_TIME_ENTRIES:true}
+    expense-tracking: ${APP_FEATURE_EXPENSE_TRACKING:true}
+    analytics: ${APP_FEATURE_ANALYTICS:true}
+    feedback: ${APP_FEATURE_FEEDBACK:true}
+    payroll-statements: ${PAYMENT_SERVICE_ENABLED:false}

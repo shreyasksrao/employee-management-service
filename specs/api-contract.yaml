@@ -1,0 +1,565 @@
+openapi: 3.0.3
+info:
+  title: Employee Management API
+  version: 1.0.0
+  description: >-
+    Employee API. Normal employees are scoped to their linked record. The trusted
+    BFF relays Keycloak-derived roles over the internal service credential; browser
+    role headers are never trusted. Managers are scoped to their reporting subtree.
+    The platform_admin role grants only the explicitly listed employee-correction
+    operations and their audit history. Errors use the shared ApiErrorResponse
+    envelope; ApiErrorCode.java is the source of truth for codes, statuses, and
+    canonical descriptions.
+servers:
+  - url: http://localhost:8080
+security:
+  - internalApiKey: []
+    authenticatedSubject: []
+    authenticatedRoles: []
+paths:
+  /api/v1/employees/me:
+    get:
+      responses:
+        '200': { description: Current user's linked employee, content: { application/json: { schema: { $ref: '#/components/schemas/Employee' } } } }
+        '401': { description: Trusted authentication required }
+        '403': { description: Identity has no linked employee }
+  /api/v1/approvals:
+    get:
+      description: Manager inbox containing only pending requests explicitly assigned to the authenticated manager.
+      responses:
+        '200': { description: Pending leave and expense approvals, content: { application/json: { schema: { type: array, items: { $ref: '#/components/schemas/ApprovalItem' } } } } }
+        '403': { description: Manager role required }
+  /api/v1/approvals/{resourceType}/{id}:
+    parameters:
+      - { name: resourceType, in: path, required: true, schema: { type: string, enum: [leaves, expenses] } }
+      - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+    post:
+      description: Decide an assigned pending approval. Rejections require a reason. Decisions are atomic and append to approval history.
+      requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/ApprovalDecisionRequest' } } } }
+      responses:
+        '200': { description: Decision recorded, content: { application/json: { schema: { $ref: '#/components/schemas/ApprovalDecisionResult' } } } }
+        '403': { description: Caller is not the assigned approver }
+        '404': { description: Request not found }
+        '409': { description: Request is no longer pending }
+  /api/v1/feedback/received:
+    get:
+      description: Return completed named feedback responses for the authenticated employee. Pending requests and other employees' responses are never included.
+      responses:
+        '200': { description: Feedback received by the current employee, content: { application/json: { schema: { type: array, items: { $ref: '#/components/schemas/EmployeeFeedback' } } } } }
+  /api/v1/feedback/given:
+    get:
+      description: Return feedback requests initiated by the authenticated manager, including each assigned reviewer's status and any completed response.
+      responses:
+        '200': { description: Feedback given by the current manager, content: { application/json: { schema: { type: array, items: { $ref: '#/components/schemas/EmployeeFeedback' } } } } }
+        '403': { description: Manager role required }
+  /api/v1/feedback/assigned:
+    get:
+      description: Return only feedback requests assigned to the authenticated employee as a named reviewer.
+      responses:
+        '200': { description: Reviewer-scoped assignments, content: { application/json: { schema: { type: array, items: { $ref: '#/components/schemas/EmployeeFeedback' } } } } }
+  /api/v1/employees/{employeeId}/feedback-requests:
+    parameters: [{ $ref: '#/components/parameters/EmployeeId' }]
+    post:
+      description: A manager in the employee's reporting hierarchy requests named peer or manager feedback. Each reviewer must be active, identity-linked, and in the initiating manager's reporting tree. One pending request is created per reviewer; all are notified.
+      requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/FeedbackRequestCreate' } } } }
+      responses:
+        '201': { description: Per-reviewer requests created, content: { application/json: { schema: { type: array, items: { $ref: '#/components/schemas/EmployeeFeedback' } } } } }
+        '400': { description: Invalid feedback content, category, or reviewer list }
+        '403': { description: Manager role required and recipient must be in the manager's reporting subtree }
+  /api/v1/feedback-requests/{requestId}/response:
+    parameters: [{ name: requestId, in: path, required: true, schema: { type: string, format: uuid } }]
+    post:
+      description: Submit one immutable response for a request assigned to the authenticated reviewer. The employee and initiating manager are notified.
+      requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/FeedbackResponseRequest' } } } }
+      responses:
+        '200': { description: Feedback response submitted, content: { application/json: { schema: { $ref: '#/components/schemas/EmployeeFeedback' } } } }
+        '400': { description: Response is blank or too long }
+        '403': { description: Request is not assigned to the caller }
+        '404': { description: Feedback request not found }
+        '409': { description: Request has already been answered }
+  /healthz:
+    get:
+      security: []
+      responses:
+        '200': { description: Service health }
+  /api/v1/configuration:
+    get:
+      description: Public, non-secret configuration consumed by the platform UI.
+      responses:
+        '200': { description: Platform configuration, content: { application/json: { schema: { $ref: '#/components/schemas/PlatformConfiguration' } } } }
+  /api/v1/employees:
+    get:
+      description: Normal employees receive only their linked record. Managers receive their reporting subtree.
+      parameters:
+        - { $ref: '#/components/parameters/Limit' }
+        - { $ref: '#/components/parameters/Offset' }
+        - { name: q, in: query, schema: { type: string } }
+        - { name: department, in: query, schema: { type: string } }
+        - { name: status, in: query, schema: { type: string } }
+      responses:
+        '200': { description: Employee page, content: { application/json: { schema: { $ref: '#/components/schemas/EmployeePage' } } } }
+    post:
+      requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/EmployeeRequest' } } } }
+      responses:
+        '201': { description: Created employee, content: { application/json: { schema: { $ref: '#/components/schemas/Employee' } } } }
+  /api/v1/employees/{employeeId}:
+    parameters: [{ $ref: '#/components/parameters/EmployeeId' }]
+    get:
+      responses: { '200': { description: Employee, content: { application/json: { schema: { $ref: '#/components/schemas/Employee' } } } } }
+    put:
+      requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/EmployeeRequest' } } } }
+      responses: { '200': { description: Updated employee, content: { application/json: { schema: { $ref: '#/components/schemas/Employee' } } } } }
+    delete:
+      responses: { '204': { description: Deleted employee } }
+  /api/v1/admin/employees:
+    get:
+      description: Platform-admin employee search across the service. Available only through the trusted BFF and the platform_admin role.
+      parameters:
+        - { $ref: '#/components/parameters/Limit' }
+        - { $ref: '#/components/parameters/Offset' }
+        - { name: q, in: query, schema: { type: string } }
+        - { name: department, in: query, schema: { type: string } }
+        - { name: status, in: query, schema: { type: string } }
+      responses:
+        '200': { description: Employee page, content: { application/json: { schema: { $ref: '#/components/schemas/EmployeePage' } } } }
+        '403': { description: Platform administrator role required }
+    post:
+      description: Platform-admin creation of an employee anywhere in the organization, including the first record of a new installation. managerId may be omitted for a top-level employee. Writes an employee.created audit entry listing populated field names only. Link the sign-in account afterwards with PUT /api/v1/employees/{employeeId}/identity.
+      requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/EmployeeAdminCreateRequest' } } } }
+      responses:
+        '201': { description: Created employee and audit entry, content: { application/json: { schema: { $ref: '#/components/schemas/EmployeeAdminCorrectionResponse' } } } }
+        '400': { description: Invalid employee data, unknown manager, or reason shorter than 10 characters }
+        '403': { description: Platform administrator role required }
+        '409': { description: Employee code or email already in use }
+  /api/v1/admin/employees/{employeeId}:
+    parameters: [{ $ref: '#/components/parameters/EmployeeId' }]
+    get:
+      description: Read an employee record for an authorized platform administrator.
+      responses:
+        '200': { description: Employee, content: { application/json: { schema: { $ref: '#/components/schemas/Employee' } } } }
+        '403': { description: Platform administrator role required }
+    put:
+      description: Replace editable employee fields after normal domain validation. Requires the version observed during read and a non-empty correction reason. Writes an audit entry atomically with the correction.
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: '#/components/schemas/EmployeeAdminCorrectionRequest' } } }
+      responses:
+        '200': { description: Corrected employee and audit entry, content: { application/json: { schema: { $ref: '#/components/schemas/EmployeeAdminCorrectionResponse' } } } }
+        '400': { description: Invalid correction }
+        '403': { description: Platform administrator role required }
+        '404': { description: Employee not found }
+        '409': { description: Employee changed after it was read or a unique field conflicts }
+  /api/v1/admin/employees/{employeeId}/base-locations:
+    description: Platform administrators only.
+    parameters: [{ $ref: '#/components/parameters/EmployeeId' }]
+    get:
+      responses: { '200': { description: 'Base locations, newest first', content: { application/json: { schema: { type: array, items: { $ref: '#/components/schemas/BaseLocation' } } } } } }
+    put:
+      description: Replaces the whole history and records the reason in the audit history.
+      requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/BaseLocationsRequest' } } } }
+      responses: { '200': { description: 'Base locations, newest first', content: { application/json: { schema: { type: array, items: { $ref: '#/components/schemas/BaseLocation' } } } } }, '400': { description: 'Unknown location, repeated start date, or reason shorter than 10 characters' } }
+  /api/v1/admin/locations:
+    description: Platform administrators only.
+    get:
+      responses: { '200': { description: Locations by country and name, content: { application/json: { schema: { type: array, items: { $ref: '#/components/schemas/Location' } } } } } }
+    post:
+      requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/LocationRequest' } } } }
+      responses: { '201': { description: Created location, content: { application/json: { schema: { $ref: '#/components/schemas/Location' } } } }, '409': { description: The country already has a location with this name } }
+  /api/v1/admin/locations/{locationId}:
+    description: Platform administrators only.
+    parameters: [{ name: locationId, in: path, required: true, schema: { type: string, format: uuid } }]
+    put:
+      requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/LocationRequest' } } } }
+      responses: { '200': { description: Updated location, content: { application/json: { schema: { $ref: '#/components/schemas/Location' } } } } }
+    delete:
+      responses: { '204': { description: Deleted location }, '409': { description: Employees or holidays use the location } }
+  /api/v1/admin/employees/{employeeId}/audit:
+    parameters: [{ $ref: '#/components/parameters/EmployeeId' }]
+    get:
+      description: Paginated employee correction history. Audit entries include changed field names but no field values.
+      parameters:
+        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 100, default: 50 } }
+        - { $ref: '#/components/parameters/Offset' }
+      responses:
+        '200': { description: Employee audit page, content: { application/json: { schema: { $ref: '#/components/schemas/EmployeeAdminAuditPage' } } } }
+        '403': { description: Platform administrator role required }
+  /api/v1/employees/{employeeId}/identity:
+    parameters: [{ $ref: '#/components/parameters/EmployeeId' }]
+    put:
+      description: Platform administrators only.
+      requestBody: { required: true, content: { application/json: { schema: { type: object, required: [identityUserId], properties: { identityUserId: { type: string } } } } } }
+      responses: { '200': { description: Linked employee }, '403': { description: Platform administrator role required } }
+    delete:
+      description: Platform administrators only.
+      responses: { '200': { description: Unlinked employee }, '403': { description: Platform administrator role required } }
+  /api/v1/employees/{employeeId}/leaves:
+    parameters: [{ $ref: '#/components/parameters/EmployeeId' }]
+    get:
+      parameters: [{ $ref: '#/components/parameters/FromDate' }, { $ref: '#/components/parameters/ToDate' }]
+      responses: { '200': { description: Employee leave configurations, content: { application/json: { schema: { type: array, items: { $ref: '#/components/schemas/Leave' } } } } } }
+    post:
+      description: Submit a leave request. The returned request starts in PENDING and is routed to an eligible manager.
+      requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/LeaveRequest' } } } }
+      responses: { '201': { description: Created leave configuration, content: { application/json: { schema: { $ref: '#/components/schemas/Leave' } } } } }
+  /api/v1/leaves/{leaveId}:
+    parameters: [{ $ref: '#/components/parameters/LeaveId' }]
+    put:
+      description: Update and resubmit an owned or previously submitted request. The request returns to PENDING.
+      requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/LeaveRequest' } } } }
+      responses: { '200': { description: Updated leave configuration, content: { application/json: { schema: { $ref: '#/components/schemas/Leave' } } } } }
+    delete:
+      description: Cancel a pending request without deleting its audit history.
+      responses: { '204': { description: Request cancelled }, '409': { description: Only pending requests can be cancelled } }
+  /api/v1/work-tags:
+    get:
+      responses: { '200': { description: Configured work tags, content: { application/json: { schema: { type: array, items: { $ref: '#/components/schemas/WorkTag' } } } } } }
+  /api/v1/admin/work-tags:
+    description: Platform administrators only.
+    get:
+      responses: { '200': { description: Configured work tags, content: { application/json: { schema: { type: array, items: { $ref: '#/components/schemas/WorkTag' } } } } } }
+    post:
+      requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/WorkTagRequest' } } } }
+      responses: { '201': { description: Created work tag, content: { application/json: { schema: { $ref: '#/components/schemas/WorkTag' } } } } }
+  /api/v1/admin/work-tags/import:
+    description: Platform administrators only.
+    post:
+      description: Adds work tags, all or none. A tag already in the list takes the description from the request, or keeps its own when the request gives none; tags not in the request stay.
+      requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/WorkTagImportRequest' } } } }
+      responses: { '200': { description: What the import did, content: { application/json: { schema: { $ref: '#/components/schemas/WorkTagImportResult' } } } }, '400': { description: 'Invalid or repeated work tag. Nothing was saved.' } }
+  /api/v1/admin/work-tags/{workTagId}:
+    description: Platform administrators only.
+    parameters: [{ $ref: '#/components/parameters/WorkTagId' }]
+    put:
+      requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/WorkTagRequest' } } } }
+      responses: { '200': { description: Updated work tag, content: { application/json: { schema: { $ref: '#/components/schemas/WorkTag' } } } } }
+    delete:
+      responses: { '204': { description: Deleted work tag } }
+  /api/v1/holidays:
+    get:
+      responses: { '200': { description: Holidays by date, content: { application/json: { schema: { type: array, items: { $ref: '#/components/schemas/Holiday' } } } } } }
+  /api/v1/admin/holidays:
+    description: Platform administrators only.
+    get:
+      responses: { '200': { description: Holidays by date, content: { application/json: { schema: { type: array, items: { $ref: '#/components/schemas/Holiday' } } } } } }
+    post:
+      requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/HolidayRequest' } } } }
+      responses: { '201': { description: Created holiday, content: { application/json: { schema: { $ref: '#/components/schemas/Holiday' } } } }, '409': { description: A holiday on this date already exists } }
+  /api/v1/admin/holidays/import:
+    description: Platform administrators only.
+    post:
+      description: Adds one year's holidays, all or none. A date already in the list takes the name from the request; holidays not in the request stay.
+      requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/HolidayImportRequest' } } } }
+      responses: { '200': { description: What the import did, content: { application/json: { schema: { $ref: '#/components/schemas/HolidayImportResult' } } } }, '400': { description: 'Invalid holiday, or a date that is outside the year or repeated. Nothing was saved.' } }
+  /api/v1/admin/holidays/{holidayId}:
+    description: Platform administrators only.
+    parameters: [{ $ref: '#/components/parameters/HolidayId' }]
+    put:
+      requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/HolidayRequest' } } } }
+      responses: { '200': { description: Updated holiday, content: { application/json: { schema: { $ref: '#/components/schemas/Holiday' } } } }, '409': { description: A holiday on this date already exists } }
+    delete:
+      responses: { '204': { description: Deleted holiday } }
+  /api/v1/employees/{employeeId}/time-entries:
+    parameters: [{ $ref: '#/components/parameters/EmployeeId' }]
+    get:
+      parameters: [{ $ref: '#/components/parameters/Tag' }, { $ref: '#/components/parameters/FromTimestamp' }, { $ref: '#/components/parameters/ToTimestamp' }, { $ref: '#/components/parameters/Limit' }, { $ref: '#/components/parameters/Offset' }]
+      responses: { '200': { description: Time-entry page, content: { application/json: { schema: { $ref: '#/components/schemas/TimeEntryPage' } } } } }
+    post:
+      requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/TimeEntryRequest' } } } }
+      responses: { '201': { description: Created time entry, content: { application/json: { schema: { $ref: '#/components/schemas/TimeEntry' } } } }, '400': { description: 'Invalid entry, including work that has not finished yet or is longer than app.time-entry.max-duration-hours.' }, '409': { description: 'Conflict. Codes are time_entry_overlap, time_entry_on_leave (approved leave on a working day) and time_entry_day_limit (the day would exceed 24 hours).' } }
+  /api/v1/time-entries:
+    get:
+      parameters: [{ $ref: '#/components/parameters/EmployeeQuery' }, { $ref: '#/components/parameters/Tag' }, { $ref: '#/components/parameters/FromTimestamp' }, { $ref: '#/components/parameters/ToTimestamp' }, { $ref: '#/components/parameters/Limit' }, { $ref: '#/components/parameters/Offset' }]
+      responses: { '200': { description: Time-entry page, content: { application/json: { schema: { $ref: '#/components/schemas/TimeEntryPage' } } } } }
+  /api/v1/time-entries/{timeEntryId}:
+    parameters: [{ $ref: '#/components/parameters/TimeEntryId' }]
+    put:
+      requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/TimeEntryRequest' } } } }
+      responses: { '200': { description: Updated time entry, content: { application/json: { schema: { $ref: '#/components/schemas/TimeEntry' } } } }, '400': { description: 'Invalid entry, including work that has not finished yet or is longer than app.time-entry.max-duration-hours.' }, '409': { description: 'Conflict. Codes are time_entry_overlap, time_entry_on_leave (approved leave on a working day) and time_entry_day_limit (the day would exceed 24 hours).' } }
+    delete:
+      responses: { '204': { description: Deleted time entry } }
+  /api/v1/time-entries/summary:
+    get:
+      parameters: [{ $ref: '#/components/parameters/FromTimestamp' }, { $ref: '#/components/parameters/ToTimestamp' }, { $ref: '#/components/parameters/EmployeeQuery' }, { $ref: '#/components/parameters/Tag' }]
+      responses: { '200': { description: Time summary, content: { application/json: { schema: { $ref: '#/components/schemas/TimeSummary' } } } } }
+  /api/v1/time-entries/monthly-summary:
+    get:
+      parameters: [{ $ref: '#/components/parameters/EmployeeQuery' }, { $ref: '#/components/parameters/Tag' }, { $ref: '#/components/parameters/FromMonth' }, { $ref: '#/components/parameters/ToMonth' }]
+      responses: { '200': { description: Monthly time-entry rollups, content: { application/json: { schema: { $ref: '#/components/schemas/TimeEntryMonthlySummary' } } } } }
+  /api/v1/attendance:
+    get:
+      description: Daily attendance derived from the employee's work-entry intervals. Check-in is the earliest start, check-out is the latest end, and worked time is the sum of entry durations (gaps are excluded). Each day is a calendar day in app.ui.timezone.
+      parameters: [{ $ref: '#/components/parameters/EmployeeQuery' }, { $ref: '#/components/parameters/FromDate' }, { $ref: '#/components/parameters/ToDate' }]
+      responses: { '200': { description: Derived attendance records, content: { application/json: { schema: { $ref: '#/components/schemas/AttendanceResponse' } } } } }
+  /api/v1/attendance/month:
+    get:
+      description: One employee's month with a status for every calendar day. Without employeeId it is the caller's own; managers may name anyone in their team.
+      parameters: [{ $ref: '#/components/parameters/EmployeeQuery' }, { $ref: '#/components/parameters/AttendanceMonthQuery' }]
+      responses: { '200': { description: Attendance month, content: { application/json: { schema: { $ref: '#/components/schemas/AttendanceMonth' } } } } }
+  /api/v1/admin/attendance:
+    get:
+      description: Platform administrators only. Any employee's month; payroll is calculated from it.
+      parameters: [{ name: employeeId, in: query, required: true, schema: { type: string, format: uuid } }, { $ref: '#/components/parameters/AttendanceMonthQuery' }]
+      responses: { '200': { description: Attendance month, content: { application/json: { schema: { $ref: '#/components/schemas/AttendanceMonth' } } } } }
+  /api/v1/attendance/team:
+    get:
+      description: Managers only. The same month for every direct and indirect report who was employed during it.
+      parameters: [{ $ref: '#/components/parameters/AttendanceMonthQuery' }]
+      responses: { '200': { description: Team attendance, content: { application/json: { schema: { $ref: '#/components/schemas/TeamAttendance' } } } } }
+  /api/v1/employees/{employeeId}/expenses:
+    parameters: [{ $ref: '#/components/parameters/EmployeeId' }]
+    get:
+      parameters: [{ $ref: '#/components/parameters/Tag' }, { $ref: '#/components/parameters/Currency' }, { $ref: '#/components/parameters/FromDate' }, { $ref: '#/components/parameters/ToDate' }, { $ref: '#/components/parameters/Limit' }, { $ref: '#/components/parameters/Offset' }]
+      responses: { '200': { description: Expense page, content: { application/json: { schema: { $ref: '#/components/schemas/ExpensePage' } } } } }
+    post:
+      description: Submit an expense claim. The returned claim starts in PENDING and is routed to an eligible manager.
+      requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/ExpenseRequest' } } } }
+      responses: { '201': { description: Created expense, content: { application/json: { schema: { $ref: '#/components/schemas/Expense' } } } } }
+  /api/v1/expenses:
+    get:
+      parameters: [{ $ref: '#/components/parameters/EmployeeQuery' }, { $ref: '#/components/parameters/Tag' }, { $ref: '#/components/parameters/Currency' }, { $ref: '#/components/parameters/FromDate' }, { $ref: '#/components/parameters/ToDate' }, { $ref: '#/components/parameters/Limit' }, { $ref: '#/components/parameters/Offset' }]
+      responses: { '200': { description: Expense page, content: { application/json: { schema: { $ref: '#/components/schemas/ExpensePage' } } } } }
+  /api/v1/expenses/{expenseId}:
+    parameters: [{ $ref: '#/components/parameters/ExpenseId' }]
+    put:
+      description: Update and resubmit an owned or previously submitted claim. The request returns to PENDING.
+      requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/ExpenseRequest' } } } }
+      responses: { '200': { description: Updated expense, content: { application/json: { schema: { $ref: '#/components/schemas/Expense' } } } } }
+    delete:
+      description: Cancel a pending expense claim without deleting its audit history.
+      responses: { '204': { description: Request cancelled }, '409': { description: Only pending requests can be cancelled } }
+  /api/v1/expenses/summary:
+    get:
+      description: Expense aggregates include approved records only; pending, rejected, and cancelled claims remain visible in the expense list but are excluded from totals.
+      parameters: [{ $ref: '#/components/parameters/FromDate' }, { $ref: '#/components/parameters/ToDate' }, { $ref: '#/components/parameters/EmployeeQuery' }, { $ref: '#/components/parameters/Tag' }, { $ref: '#/components/parameters/Currency' }]
+      responses: { '200': { description: Expense summary, content: { application/json: { schema: { $ref: '#/components/schemas/ExpenseSummary' } } } } }
+components:
+  responses:
+    ApiError:
+      description: Standard service error envelope.
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ApiErrorResponse' }
+  securitySchemes:
+    internalApiKey: { type: apiKey, in: header, name: X-Internal-API-Key }
+    authenticatedSubject: { type: apiKey, in: header, name: X-Authenticated-Subject, description: Supplied by the trusted BFF from its OIDC session only }
+    authenticatedRoles: { type: apiKey, in: header, name: X-Authenticated-Roles, description: Supplied by the BFF over the internal credential; never accepted from browsers }
+  parameters:
+    EmployeeId: { name: employeeId, in: path, required: true, schema: { type: string, format: uuid } }
+    TimeEntryId: { name: timeEntryId, in: path, required: true, schema: { type: string, format: uuid } }
+    ExpenseId: { name: expenseId, in: path, required: true, schema: { type: string, format: uuid } }
+    LeaveId: { name: leaveId, in: path, required: true, schema: { type: string, format: uuid } }
+    HolidayId: { name: holidayId, in: path, required: true, schema: { type: string, format: uuid } }
+    AttendanceMonthQuery: { name: month, in: query, required: true, schema: { type: string, pattern: '^[0-9]{4}-(0[1-9]|1[0-2])$' } }
+    WorkTagId: { name: workTagId, in: path, required: true, schema: { type: string, format: uuid } }
+    EmployeeQuery: { name: employeeId, in: query, schema: { type: string, format: uuid } }
+    Tag: { name: tag, in: query, schema: { type: string } }
+    Currency: { name: currency, in: query, description: 'Three-letter currency code. Expense summaries require this parameter; totals are never combined across currencies.', schema: { type: string, pattern: '^[A-Za-z]{3}$' } }
+    FromTimestamp: { name: from, in: query, schema: { type: string, format: date-time } }
+    ToTimestamp: { name: to, in: query, schema: { type: string, format: date-time } }
+    FromMonth: { name: fromMonth, in: query, required: true, schema: { type: string, pattern: '^[0-9]{4}-(0[1-9]|1[0-2])$' }, description: 'Inclusive first month, formatted YYYY-MM' }
+    ToMonth: { name: toMonth, in: query, required: true, schema: { type: string, pattern: '^[0-9]{4}-(0[1-9]|1[0-2])$' }, description: 'Inclusive last month, formatted YYYY-MM' }
+    FromDate: { name: from, in: query, schema: { type: string, format: date } }
+    ToDate: { name: to, in: query, schema: { type: string, format: date } }
+    Limit: { name: limit, in: query, schema: { type: integer, minimum: 0, default: 50 } }
+    Offset: { name: offset, in: query, schema: { type: integer, minimum: 0, default: 0 } }
+  schemas:
+    ApiErrorResponse:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: object
+          required: [code, message, description, details]
+          properties:
+            code: { type: string, description: Stable machine-readable error identifier. }
+            message: { type: string, description: 'Safe, user-facing error message.' }
+            description: { type: string, description: Canonical description for the error code. }
+            details: { type: array, items: { type: string }, description: Optional field-level validation details. Rejected values and secrets are never included. }
+    Pagination: { type: object, required: [total, limit, offset], properties: { total: { type: integer, format: int64 }, limit: { type: integer }, offset: { type: integer } } }
+    EmployeeRequest:
+      type: object
+      required: [employeeCode, firstName, lastName, email, department, title, hireDate]
+      properties:
+        employeeCode: { type: string }
+        firstName: { type: string }
+        lastName: { type: string }
+        email: { type: string, format: email }
+        phone: { type: string }
+        department: { type: string }
+        title: { type: string }
+        managerId: { type: string, format: uuid, nullable: true }
+        employmentType: { type: string, enum: [full_time, part_time, contractor, intern] }
+        status: { type: string, enum: [active, on_leave, terminated] }
+        hireDate: { type: string, format: date }
+        skillTags: { type: array, items: { type: string } }
+        emergencyContact: { $ref: '#/components/schemas/EmergencyContact' }
+    EmergencyContact: { type: object, required: [name, phone, relationship], properties: { name: { type: string }, phone: { type: string }, relationship: { type: string } } }
+    Employee: { allOf: [{ $ref: '#/components/schemas/EmployeeRequest' }, { type: object, properties: { id: { type: string, format: uuid }, identityUserId: { type: string }, baseLocation: { $ref: '#/components/schemas/BaseLocation' }, createdAt: { type: string, format: date-time }, updatedAt: { type: string, format: date-time } } }] }
+    EmployeePage: { type: object, required: [employees, pagination], properties: { employees: { type: array, items: { $ref: '#/components/schemas/Employee' } }, pagination: { $ref: '#/components/schemas/Pagination' } } }
+    EmployeeAdminCorrectionRequest:
+      type: object
+      required: [reason, expectedUpdatedAt, employee]
+      properties:
+        reason: { type: string, minLength: 10, maxLength: 500, description: Human explanation for the correction; do not include secrets. }
+        expectedUpdatedAt: { type: string, format: date-time, description: Exact updatedAt value from the employee record read before editing. }
+        employee: { $ref: '#/components/schemas/EmployeeRequest' }
+    EmployeeAdminCreateRequest:
+      type: object
+      required: [reason, employee]
+      properties:
+        reason: { type: string, minLength: 10, maxLength: 500, description: Human explanation for creating the record; do not include secrets. }
+        employee: { $ref: '#/components/schemas/EmployeeRequest' }
+        baseLocationId: { type: string, format: uuid, description: Base location from the hire date on. }
+    EmployeeAdminAuditEntry:
+      type: object
+      required: [id, employeeId, actorSubject, action, reason, changedFields, createdAt]
+      properties:
+        id: { type: string, format: uuid }
+        employeeId: { type: string, format: uuid }
+        actorSubject: { type: string }
+        action: { type: string, example: employee.corrected }
+        reason: { type: string }
+        changedFields: { type: array, items: { type: string } }
+        requestId: { type: string, nullable: true }
+        createdAt: { type: string, format: date-time }
+    EmployeeAdminAuditPage: { type: object, required: [items, pagination], properties: { items: { type: array, items: { $ref: '#/components/schemas/EmployeeAdminAuditEntry' } }, pagination: { $ref: '#/components/schemas/Pagination' } } }
+    EmployeeAdminCorrectionResponse:
+      type: object
+      required: [employee, audit]
+      properties:
+        employee: { $ref: '#/components/schemas/Employee' }
+        audit: { $ref: '#/components/schemas/EmployeeAdminAuditEntry' }
+    LeaveRequest: { type: object, required: [startDate, endDate, leaveType, reason], properties: { startDate: { type: string, format: date }, endDate: { type: string, format: date }, leaveType: { type: string, maxLength: 64 }, reason: { type: string, maxLength: 2000 } } }
+    Leave: { allOf: [{ $ref: '#/components/schemas/LeaveRequest' }, { type: object, required: [id, employeeId, approvalStatus], properties: { id: { type: string, format: uuid }, employeeId: { type: string, format: uuid }, approvalStatus: { $ref: '#/components/schemas/ApprovalStatus' }, submittedByEmployeeId: { type: string, format: uuid, nullable: true }, approverEmployeeId: { type: string, format: uuid, nullable: true }, submittedAt: { type: string, format: date-time, nullable: true }, reviewedByEmployeeId: { type: string, format: uuid, nullable: true }, reviewedAt: { type: string, format: date-time, nullable: true }, reviewComment: { type: string, nullable: true }, createdAt: { type: string, format: date-time }, updatedAt: { type: string, format: date-time } } }] }
+    LocationRequest: { type: object, required: [countryCode, name], properties: { countryCode: { type: string, description: ISO 3166-1 alpha-2 }, name: { type: string, maxLength: 120 }, workingDays: { type: array, minItems: 1, maxItems: 7, items: { type: string, enum: [MONDAY, TUESDAY, WEDNESDAY, THURSDAY, FRIDAY, SATURDAY, SUNDAY] }, description: Left out where the company's working week applies. } } }
+    Location: { allOf: [{ $ref: '#/components/schemas/LocationRequest' }, { type: object, required: [id], properties: { id: { type: string, format: uuid }, createdAt: { type: string, format: date-time }, updatedAt: { type: string, format: date-time } } }] }
+    BaseLocation: { type: object, required: [locationId, countryCode, name, effectiveFrom], properties: { locationId: { type: string, format: uuid }, countryCode: { type: string }, name: { type: string }, effectiveFrom: { type: string, format: date } } }
+    BaseLocationsRequest: { type: object, required: [reason, baseLocations], properties: { reason: { type: string, minLength: 10, maxLength: 500 }, baseLocations: { type: array, maxItems: 100, items: { type: object, required: [locationId, effectiveFrom], properties: { locationId: { type: string, format: uuid }, effectiveFrom: { type: string, format: date } } } } } }
+    HolidayRequest: { type: object, required: [date, name], description: For everyone unless one of countryCode and locationId is given., properties: { date: { type: string, format: date }, name: { type: string, maxLength: 120 }, countryCode: { type: string }, locationId: { type: string, format: uuid } } }
+    Holiday: { allOf: [{ $ref: '#/components/schemas/HolidayRequest' }, { type: object, required: [id], properties: { id: { type: string, format: uuid }, createdAt: { type: string, format: date-time }, updatedAt: { type: string, format: date-time } } }] }
+    HolidayImportRequest: { type: object, required: [year, holidays], properties: { year: { type: integer, minimum: 2000, maximum: 2100 }, countryCode: { type: string }, locationId: { type: string, format: uuid }, holidays: { type: array, minItems: 1, maxItems: 366, items: { type: object, required: [date, name], properties: { date: { type: string, format: date }, name: { type: string, maxLength: 120 } } } } } }
+    HolidayImportResult: { type: object, required: [year, added, renamed, unchanged], properties: { year: { type: integer }, added: { type: integer }, renamed: { type: integer }, unchanged: { type: integer } } }
+    AttendanceStatus: { type: string, enum: [PRESENT, HALF_DAY, ABSENT, LEAVE, HOLIDAY, WEEKEND, UPCOMING, NOT_EMPLOYED] }
+    AttendanceDay: { type: object, required: [date, status, workedHours, workingDay], properties: { date: { type: string, format: date }, status: { $ref: '#/components/schemas/AttendanceStatus' }, workedHours: { type: number }, leaveType: { type: string, description: Only for LEAVE. }, holidayName: { type: string, description: Only for HOLIDAY. }, workingDay: { type: boolean, description: Whether the weekday is a working day in the settings. Also true on a holiday or before hiring. } } }
+    AttendanceTotals: { type: object, required: [present, halfDay, absent, leave, holiday, weekend, daysOffWorked, workedHours], properties: { present: { type: integer }, halfDay: { type: integer }, absent: { type: integer }, leave: { type: integer }, holiday: { type: integer }, weekend: { type: integer }, daysOffWorked: { type: integer, description: Weekends and holidays with recorded work. }, workedHours: { type: number } } }
+    AttendanceMonth: { type: object, required: [employeeId, employeeCode, firstName, lastName, days, totals], properties: { employeeId: { type: string, format: uuid }, employeeCode: { type: string }, firstName: { type: string }, lastName: { type: string }, department: { type: string }, days: { type: array, items: { $ref: '#/components/schemas/AttendanceDay' } }, totals: { $ref: '#/components/schemas/AttendanceTotals' } } }
+    TeamAttendance: { type: object, required: [month, employees], properties: { month: { type: string }, employees: { type: array, items: { $ref: '#/components/schemas/AttendanceMonth' } } } }
+    WorkTagRequest: { type: object, required: [name], properties: { name: { type: string, maxLength: 64 }, description: { type: string, maxLength: 255 } } }
+    WorkTagImportRequest: { type: object, required: [workTags], properties: { workTags: { type: array, minItems: 1, maxItems: 500, items: { $ref: '#/components/schemas/WorkTagRequest' } } } }
+    WorkTagImportResult: { type: object, required: [added, updated, unchanged], properties: { added: { type: integer }, updated: { type: integer }, unchanged: { type: integer } } }
+    WorkTag: { allOf: [{ $ref: '#/components/schemas/WorkTagRequest' }, { type: object, required: [id], properties: { id: { type: string, format: uuid }, createdAt: { type: string, format: date-time }, updatedAt: { type: string, format: date-time } } }] }
+    ConfigurationOption: { type: object, required: [value, label], properties: { value: { type: string }, label: { type: string } } }
+    PlatformConfiguration:
+      type: object
+      required: [ui, pagination, employee, leave, expense, timeEntry, attendance, feedback, features]
+      properties:
+        ui:
+          type: object
+          properties:
+            applicationName: { type: string }
+            subtitle: { type: string }
+            locale: { type: string }
+            timezone: { type: string }
+            dateFormat: { type: string }
+            dateTimeFormat: { type: string }
+        pagination:
+          type: object
+          properties:
+            defaultPageSize: { type: integer }
+            maxPageSize: { type: integer }
+            pageSizeOptions: { type: array, items: { type: integer } }
+        employee:
+          type: object
+          properties:
+            defaultEmploymentType: { type: string }
+            employmentTypes: { type: array, items: { $ref: '#/components/schemas/ConfigurationOption' } }
+            defaultStatus: { type: string }
+            statuses: { type: array, items: { $ref: '#/components/schemas/ConfigurationOption' } }
+        leave:
+          type: object
+          properties:
+            defaultType: { type: string }
+            types: { type: array, items: { $ref: '#/components/schemas/ConfigurationOption' } }
+            workingDays: { type: array, items: { type: string } }
+            defaultRangeDays: { type: integer }
+        expense:
+          type: object
+          properties:
+            defaultCurrency: { type: string }
+            currencies: { type: array, items: { $ref: '#/components/schemas/ConfigurationOption' } }
+            tags: { type: array, items: { $ref: '#/components/schemas/ConfigurationOption' } }
+            defaultRangeDays: { type: integer }
+        timeEntry:
+          type: object
+          properties:
+            defaultStartHour: { type: integer }
+            defaultDurationMinutes: { type: integer }
+            maxDurationHours: { type: integer }
+            defaultRangeDays: { type: integer }
+        attendance:
+          type: object
+          properties:
+            fullDayHours: { type: number }
+            halfDayHours: { type: number }
+        feedback:
+          type: object
+          properties:
+            categories: { type: array, items: { $ref: '#/components/schemas/ConfigurationOption' } }
+        features:
+          type: object
+          properties:
+            identityAdministration: { type: boolean }
+            leaveManagement: { type: boolean }
+            timeEntries: { type: boolean }
+            expenseTracking: { type: boolean }
+            analytics: { type: boolean }
+            feedback: { type: boolean }
+    TimeEntryRequest: { type: object, required: [startTime, endTime, workDescription, workTag], properties: { startTime: { type: string, format: date-time }, endTime: { type: string, format: date-time }, workDescription: { type: string }, workTag: { type: string } } }
+    TimeEntry: { allOf: [{ $ref: '#/components/schemas/TimeEntryRequest' }, { type: object, required: [id, employeeId], properties: { id: { type: string, format: uuid }, employeeId: { type: string, format: uuid }, createdAt: { type: string, format: date-time }, updatedAt: { type: string, format: date-time } } }] }
+    TimeEntryPage: { type: object, required: [timeEntries, pagination], properties: { timeEntries: { type: array, items: { $ref: '#/components/schemas/TimeEntry' } }, pagination: { $ref: '#/components/schemas/Pagination' } } }
+    TimeEntryMonthlySummary: { type: object, required: [byMonth], properties: { byMonth: { type: array, items: { type: object, required: [month, entryCount, totalHours, employeeCount, tagCount, byTag], properties: { month: { type: string, pattern: '^[0-9]{4}-(0[1-9]|1[0-2])$' }, entryCount: { type: integer }, totalHours: { type: number }, employeeCount: { type: integer }, tagCount: { type: integer }, byTag: { type: array, items: { type: object, properties: { tag: { type: string }, entryCount: { type: integer }, hours: { type: number } } } } } } } } }
+    AttendanceRecord: { type: object, required: [id, employeeId, attendanceDate, checkInAt, checkOutAt, totalWorkedHours, workEntryCount, source], properties: { id: { type: string, format: uuid }, employeeId: { type: string, format: uuid }, attendanceDate: { type: string, format: date }, checkInAt: { type: string, format: date-time }, checkOutAt: { type: string, format: date-time }, totalWorkedHours: { type: number }, workEntryCount: { type: integer }, source: { type: string, enum: [LEGACY_DERIVED, WORK_ENTRY_DERIVED] }, createdAt: { type: string, format: date-time }, updatedAt: { type: string, format: date-time } } }
+    AttendanceResponse: { type: object, required: [attendanceRecords], properties: { attendanceRecords: { type: array, items: { $ref: '#/components/schemas/AttendanceRecord' } } } }
+    TimeSummary: { type: object, properties: { entryCount: { type: integer }, totalHours: { type: number }, employeeCount: { type: integer }, tagCount: { type: integer }, byTag: { type: array, items: { type: object } }, byDay: { type: array, items: { type: object } }, byMonth: { type: array, items: { type: object, properties: { month: { type: string }, entryCount: { type: integer }, totalHours: { type: number }, employeeCount: { type: integer }, tagCount: { type: integer }, byTag: { type: array, items: { type: object } } } } } } }
+    ExpenseRequest: { type: object, required: [expenseDate, amount, currency, description, expenseTag], properties: { expenseDate: { type: string, format: date }, amount: { type: number, exclusiveMinimum: 0 }, currency: { type: string, minLength: 3, maxLength: 3 }, description: { type: string }, expenseTag: { type: string } } }
+    Expense: { allOf: [{ $ref: '#/components/schemas/ExpenseRequest' }, { type: object, required: [id, employeeId, approvalStatus], properties: { id: { type: string, format: uuid }, employeeId: { type: string, format: uuid }, approvalStatus: { $ref: '#/components/schemas/ApprovalStatus' }, submittedByEmployeeId: { type: string, format: uuid, nullable: true }, approverEmployeeId: { type: string, format: uuid, nullable: true }, submittedAt: { type: string, format: date-time, nullable: true }, reviewedByEmployeeId: { type: string, format: uuid, nullable: true }, reviewedAt: { type: string, format: date-time, nullable: true }, reviewComment: { type: string, nullable: true }, createdAt: { type: string, format: date-time }, updatedAt: { type: string, format: date-time } } }] }
+    ExpensePage: { type: object, required: [expenses, pagination], properties: { expenses: { type: array, items: { $ref: '#/components/schemas/Expense' } }, pagination: { $ref: '#/components/schemas/Pagination' } } }
+    ApprovalStatus: { type: string, enum: [PENDING, APPROVED, REJECTED, CANCELLED] }
+    FeedbackRequestCreate:
+      type: object
+      required: [category, subject, prompt, reviewerIds]
+      properties:
+        category: { type: string, maxLength: 48, description: Configured category }
+        subject: { type: string, maxLength: 160 }
+        prompt: { type: string, maxLength: 2000, description: Instructions shared with each named reviewer }
+        reviewerIds: { type: array, minItems: 1, maxItems: 100, uniqueItems: true, items: { type: string, format: uuid } }
+    FeedbackResponseRequest:
+      type: object
+      required: [message]
+      properties:
+        message: { type: string, minLength: 1, maxLength: 4000 }
+    EmployeeFeedback:
+      type: object
+      required: [id, employeeId, employeeName, employeeCode, managerId, managerName, managerCode, reviewerEmployeeId, reviewerName, reviewerCode, category, subject, prompt, status, createdAt]
+      properties:
+        id: { type: string, format: uuid }
+        employeeId: { type: string, format: uuid }
+        employeeName: { type: string }
+        employeeCode: { type: string }
+        managerId: { type: string, format: uuid }
+        managerName: { type: string }
+        managerCode: { type: string }
+        reviewerEmployeeId: { type: string, format: uuid }
+        reviewerName: { type: string }
+        reviewerCode: { type: string }
+        category: { type: string }
+        subject: { type: string }
+        prompt: { type: string }
+        status: { type: string, enum: [PENDING, COMPLETED] }
+        responseMessage: { type: string, nullable: true }
+        createdAt: { type: string, format: date-time }
+        submittedAt: { type: string, format: date-time, nullable: true }
+    ApprovalDecisionRequest: { type: object, required: [decision], properties: { decision: { type: string, enum: [APPROVE, REJECT] }, comment: { type: string, maxLength: 2000, description: Required when decision is REJECT } } }
+    ApprovalDecisionResult: { type: object, required: [resourceType, resourceId, status], properties: { resourceType: { type: string, enum: [LEAVE, EXPENSE] }, resourceId: { type: string, format: uuid }, status: { $ref: '#/components/schemas/ApprovalStatus' } } }
+    ApprovalItem: { type: object, required: [id, resourceType, employeeId, employeeName, employeeCode, startDate, endDate, submittedAt], properties: { id: { type: string, format: uuid }, resourceType: { type: string, enum: [LEAVE, EXPENSE] }, employeeId: { type: string, format: uuid }, employeeName: { type: string }, employeeCode: { type: string }, startDate: { type: string, format: date }, endDate: { type: string, format: date }, category: { type: string }, description: { type: string }, amount: { type: number, nullable: true }, currency: { type: string, nullable: true }, submittedAt: { type: string, format: date-time } } }
+    ExpenseSummary: { type: object, required: [entryCount, totalAmount, employeeCount, tagCount, currency, byTag, byDay], properties: { entryCount: { type: integer }, totalAmount: { type: number }, employeeCount: { type: integer }, tagCount: { type: integer }, currency: { type: string, pattern: '^[A-Z]{3}$' }, byTag: { type: array, items: { type: object } }, byDay: { type: array, items: { type: object } } } }
