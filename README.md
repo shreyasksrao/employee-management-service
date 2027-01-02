@@ -433,7 +433,7 @@ Notification Service's server certificate. Configure Notification Service itself
 
 Employee Management does not store or serve the notification inbox; the separate Notification
 Service exposes inbox APIs through the BFF. The event contract and deployment guide are in
-`docs/architecture.md` in the separate `notification-service` repository.
+`notification-service/docs/architecture.md` in the separate `karya-ledger` repository.
 
 ## Expense approvals and reporting
 
