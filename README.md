@@ -115,7 +115,7 @@ local builds and the suite's Linux packaging pipeline. It expects Java 21, runs 
 `10001`, writes application logs under `/var/log/employee-management-service`, and handles
 Docker's `SIGTERM` through Spring's graceful shutdown. Its base image is configurable with the
 `JAVA_IMAGE` build argument; suite packaging reads this from
-`ops/build/docker-images/env/build.env` in the separate `f2ktech-suite` repository.
+`ops/build/docker-images/env/build.env` in the separate `karya-ledger` repository.
 
 Build locally after packaging the application:
 

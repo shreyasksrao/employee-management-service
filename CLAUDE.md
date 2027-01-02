@@ -1,7 +1,7 @@
 # Employee Management Service (EMS)
 
 Spring Boot service owning employees, time entries, attendance, leave, expenses, approvals,
-peer feedback, and work tags for the f2ktech suite. See `README.md` for feature behavior and
+peer feedback, and work tags for the Karya Ledger suite. See `README.md` for feature behavior and
 `doc/self-service-access.md` for the authorization model.
 
 ## Suite context
