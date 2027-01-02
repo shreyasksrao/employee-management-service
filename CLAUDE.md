@@ -6,11 +6,11 @@ peer feedback, and work tags for the Karya Ledger suite. See `README.md` for fea
 
 ## Suite context
 
-- Sibling services under `../`: `auth-service` (BFF + Keycloak adapter), `payment-service`
+- Sibling services under `../karya-ledger/`: `auth-service` (BFF + Keycloak adapter), `payment-service`
   (payroll; built but not deployed), `platform-ui` (browser UI, calls only the BFF).
-  `../../notification-service` owns the inbox and consumes EMS notification events.
+  `notification-service` owns the inbox and consumes EMS notification events.
 - Each service owns its own PostgreSQL database; no shared databases, no cross-service DB access.
-- Suite build/deploy tooling: `../ops/` (`build/`, `deployment/`, `testing/rabbitmq/`).
+- Suite build/deploy tooling: `../karya-ledger/ops/` (`build/`, `deployment/`, `testing/rabbitmq/`).
 - The workspace is not a git repository.
 
 ## Stack
